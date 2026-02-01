@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Memory Leak Investigator</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          sans-serif;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        min-height: 100vh;
+        padding: 20px;
+      }
+
+      .container {
+        max-width: 1200px;
+        margin: 0 auto;
+      }
+
+      h1 {
+        color: white;
+        text-align: center;
+        margin-bottom: 30px;
+        font-size: 2.5em;
+        text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.2);
+      }
+
+      .dashboard {
+        background: white;
+        border-radius: 12px;
+        padding: 25px;
+        margin-bottom: 20px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+      }
+
+      .memory-stats {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 15px;
+        margin-bottom: 20px;
+      }
+
+      .stat-card {
+        background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+        padding: 20px;
+        border-radius: 8px;
+        text-align: center;
+      }
+
+      .stat-label {
+        font-size: 0.9em;
+        color: #555;
+        margin-bottom: 8px;
+      }
+
+      .stat-value {
+        font-size: 1.8em;
+        font-weight: bold;
+        color: #333;
+      }
+
+      .controls {
+        background: white;
+        border-radius: 12px;
+        padding: 25px;
+        margin-bottom: 20px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+      }
+
+      .section-title {
+        font-size: 1.3em;
+        color: #333;
+        margin-bottom: 15px;
+        padding-bottom: 10px;
+        border-bottom: 2px solid #667eea;
+      }
+
+      .leak-scenarios {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+        gap: 15px;
+      }
+
+      .scenario-card {
+        background: #f8f9fa;
+        padding: 20px;
+        border-radius: 8px;
+        border: 2px solid #e9ecef;
+        transition: all 0.3s ease;
+      }
+
+      .scenario-card:hover {
+        border-color: #667eea;
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px rgba(102, 126, 234, 0.2);
+      }
+
+      .scenario-card h3 {
+        color: #667eea;
+        margin-bottom: 10px;
+        font-size: 1.1em;
+      }
+
+      .scenario-card p {
+        color: #666;
+        font-size: 0.9em;
+        margin-bottom: 15px;
+        line-height: 1.5;
+      }
+
+      button {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        border: none;
+        padding: 10px 20px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 1em;
+        transition: all 0.3s ease;
+        width: 100%;
+        font-weight: 600;
+      }
+
+      button:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+      }
+
+      button:active {
+        transform: translateY(0);
+      }
+
+      button.stop {
+        background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+      }
+
+      button.clear {
+        background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+        margin-top: 10px;
+      }
+
+      .status {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 12px;
+        font-size: 0.85em;
+        font-weight: 600;
+        margin-top: 10px;
+      }
+
+      .status.active {
+        background: #d4edda;
+        color: #155724;
+      }
+
+      .status.inactive {
+        background: #f8d7da;
+        color: #721c24;
+      }
+
+      .tips {
+        background: white;
+        border-radius: 12px;
+        padding: 25px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+      }
+
+      .tips ul {
+        list-style-position: inside;
+        color: #666;
+        line-height: 1.8;
+      }
+
+      .tips li {
+        margin-bottom: 8px;
+      }
+
+      .counter {
+        text-align: center;
+        margin-top: 10px;
+        font-size: 0.9em;
+        color: #666;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>🔍 Memory Leak Investigator</h1>
+
+      <div class="dashboard">
+        <h2 class="section-title">Memory Statistics</h2>
+        <div class="memory-stats">
+          <div class="stat-card">
+            <div class="stat-label">Used JS Heap</div>
+            <div class="stat-value" id="usedHeap">--</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Total JS Heap</div>
+            <div class="stat-value" id="totalHeap">--</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Heap Limit</div>
+            <div class="stat-value" id="heapLimit">--</div>
+          </div>
+        </div>
+        <button class="clear" onclick="updateMemoryStats()">
+          Refresh Stats
+        </button>
+      </div>
+
+      <div class="controls">
+        <h2 class="section-title">Leak Scenarios</h2>
+        <div class="leak-scenarios">
+          <div class="scenario-card">
+            <h3>1. Event Listener Leak</h3>
+            <p>
+              Creates DOM elements with event listeners that aren't properly
+              removed.
+            </p>
+            <button onclick="toggleEventListenerLeak()" id="eventBtn">
+              Start Leak
+            </button>
+            <div class="status inactive" id="eventStatus">Inactive</div>
+            <div class="counter" id="eventCounter">Elements: 0</div>
+          </div>
+
+          <div class="scenario-card">
+            <h3>2. Closure Leak</h3>
+            <p>Creates closures that capture large objects in their scope.</p>
+            <button onclick="toggleClosureLeak()" id="closureBtn">
+              Start Leak
+            </button>
+            <div class="status inactive" id="closureStatus">Inactive</div>
+            <div class="counter" id="closureCounter">Closures: 0</div>
+          </div>
+
+          <div class="scenario-card">
+            <h3>3. Detached DOM Leak</h3>
+            <p>
+              Creates DOM nodes that are removed but still referenced in
+              JavaScript.
+            </p>
+            <button onclick="toggleDetachedDOMLeak()" id="detachedBtn">
+              Start Leak
+            </button>
+            <div class="status inactive" id="detachedStatus">Inactive</div>
+            <div class="counter" id="detachedCounter">Nodes: 0</div>
+          </div>
+
+          <div class="scenario-card">
+            <h3>4. Timer Leak</h3>
+            <p>Creates setInterval timers that are never cleared.</p>
+            <button onclick="toggleTimerLeak()" id="timerBtn">
+              Start Leak
+            </button>
+            <div class="status inactive" id="timerStatus">Inactive</div>
+            <div class="counter" id="timerCounter">Timers: 0</div>
+          </div>
+
+          <div class="scenario-card">
+            <h3>5. Global Array Leak</h3>
+            <p>Continuously pushes large objects to a global array.</p>
+            <button onclick="toggleGlobalArrayLeak()" id="arrayBtn">
+              Start Leak
+            </button>
+            <div class="status inactive" id="arrayStatus">Inactive</div>
+            <div class="counter" id="arrayCounter">Items: 0</div>
+          </div>
+
+          <div class="scenario-card">
+            <h3>6. Cache Leak</h3>
+            <p>Simulates an unbounded cache that never expires entries.</p>
+            <button onclick="toggleCacheLeak()" id="cacheBtn">
+              Start Leak
+            </button>
+            <div class="status inactive" id="cacheStatus">Inactive</div>
+            <div class="counter" id="cacheCounter">Cache size: 0</div>
+          </div>
+        </div>
+        <button class="clear" onclick="stopAllLeaks()" style="margin-top: 20px">
+          Stop All Leaks
+        </button>
+      </div>
+
+      <div class="tips">
+        <h2 class="section-title">Investigation Tips</h2>
+        <ul>
+          <li>
+            <strong>Chrome DevTools:</strong> Open DevTools → Memory tab → Take
+            heap snapshots before/after running leaks
+          </li>
+          <li>
+            <strong>Comparison:</strong> Take a snapshot, run a leak for 10-20
+            seconds, take another snapshot, then compare
+          </li>
+          <li>
+            <strong>Allocation Timeline:</strong> Use the allocation timeline to
+            see memory allocations in real-time
+          </li>
+          <li>
+            <strong>Detached Elements:</strong> In heap snapshots, filter by
+            "Detached" to find detached DOM nodes
+          </li>
+          <li>
+            <strong>Performance Monitor:</strong> DevTools → Performance Monitor
+            shows live JS heap size
+          </li>
+          <li>
+            <strong>Force GC:</strong> In DevTools, click the trash icon to
+            force garbage collection before taking snapshots
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <script>
+      // Global leak containers
+      let eventListeners = [];
+      let closures = [];
+      let detachedNodes = [];
+      let timers = [];
+      let globalArray = [];
+      let cache = new Map();
+
+      // Interval IDs for active leaks
+      let intervals = {
+        event: null,
+        closure: null,
+        detached: null,
+        timer: null,
+        array: null,
+        cache: null,
+      };
+
+      // Update memory statistics
+      function updateMemoryStats() {
+        if (performance.memory) {
+          document.getElementById("usedHeap").textContent =
+            (performance.memory.usedJSHeapSize / 1048576).toFixed(2) + " MB";
+          document.getElementById("totalHeap").textContent =
+            (performance.memory.totalJSHeapSize / 1048576).toFixed(2) + " MB";
+          document.getElementById("heapLimit").textContent =
+            (performance.memory.jsHeapSizeLimit / 1048576).toFixed(2) + " MB";
+        } else {
+          document.getElementById("usedHeap").textContent = "N/A";
+          document.getElementById("totalHeap").textContent = "N/A";
+          document.getElementById("heapLimit").textContent = "N/A";
+        }
+      }
+
+      // Update memory stats periodically
+      setInterval(updateMemoryStats, 1000);
+      updateMemoryStats();
+
+      // Event Listener Leak
+      function toggleEventListenerLeak() {
+        if (intervals.event) {
+          clearInterval(intervals.event);
+          intervals.event = null;
+          document.getElementById("eventBtn").textContent = "Start Leak";
+          document.getElementById("eventStatus").textContent = "Inactive";
+          document.getElementById("eventStatus").className = "status inactive";
+        } else {
+          intervals.event = setInterval(() => {
+            const div = document.createElement("div");
+            const handler = function () {
+              console.log("Event triggered", new Array(1000).fill("data"));
+            };
+            div.addEventListener("click", handler);
+            eventListeners.push({ element: div, handler: handler });
+            document.getElementById(
+              "eventCounter"
+            ).textContent = `Elements: ${eventListeners.length}`;
+          }, 100);
+          document.getElementById("eventBtn").textContent = "Stop Leak";
+          document.getElementById("eventStatus").textContent = "Active";
+          document.getElementById("eventStatus").className = "status active";
+        }
+      }
+
+      // Closure Leak
+      function toggleClosureLeak() {
+        if (intervals.closure) {
+          clearInterval(intervals.closure);
+          intervals.closure = null;
+          document.getElementById("closureBtn").textContent = "Start Leak";
+          document.getElementById("closureStatus").textContent = "Inactive";
+          document.getElementById("closureStatus").className =
+            "status inactive";
+        } else {
+          intervals.closure = setInterval(() => {
+            const largeData = new Array(10000).fill(
+              "Lorem ipsum dolor sit amet"
+            );
+            const closure = function () {
+              return largeData[0];
+            };
+            closures.push(closure);
+            document.getElementById(
+              "closureCounter"
+            ).textContent = `Closures: ${closures.length}`;
+          }, 100);
+          document.getElementById("closureBtn").textContent = "Stop Leak";
+          document.getElementById("closureStatus").textContent = "Active";
+          document.getElementById("closureStatus").className = "status active";
+        }
+      }
+
+      // Detached DOM Leak
+      function toggleDetachedDOMLeak() {
+        if (intervals.detached) {
+          clearInterval(intervals.detached);
+          intervals.detached = null;
+          document.getElementById("detachedBtn").textContent = "Start Leak";
+          document.getElementById("detachedStatus").textContent = "Inactive";
+          document.getElementById("detachedStatus").className =
+            "status inactive";
+        } else {
+          intervals.detached = setInterval(() => {
+            const parent = document.createElement("div");
+            for (let i = 0; i < 50; i++) {
+              const child = document.createElement("div");
+              child.textContent = "Detached node " + Math.random();
+              parent.appendChild(child);
+            }
+            document.body.appendChild(parent);
+            document.body.removeChild(parent);
+            detachedNodes.push(parent);
+            document.getElementById(
+              "detachedCounter"
+            ).textContent = `Nodes: ${detachedNodes.length}`;
+          }, 100);
+          document.getElementById("detachedBtn").textContent = "Stop Leak";
+          document.getElementById("detachedStatus").textContent = "Active";
+          document.getElementById("detachedStatus").className = "status active";
+        }
+      }
+
+      // Timer Leak
+      function toggleTimerLeak() {
+        if (intervals.timer) {
+          clearInterval(intervals.timer);
+          intervals.timer = null;
+          document.getElementById("timerBtn").textContent = "Start Leak";
+          document.getElementById("timerStatus").textContent = "Inactive";
+          document.getElementById("timerStatus").className = "status inactive";
+        } else {
+          intervals.timer = setInterval(() => {
+            const data = new Array(1000).fill("timer data");
+            const timerId = setInterval(() => {
+              console.log(data.length);
+            }, 10000);
+            timers.push(timerId);
+            document.getElementById(
+              "timerCounter"
+            ).textContent = `Timers: ${timers.length}`;
+          }, 100);
+          document.getElementById("timerBtn").textContent = "Stop Leak";
+          document.getElementById("timerStatus").textContent = "Active";
+          document.getElementById("timerStatus").className = "status active";
+        }
+      }
+
+      // Global Array Leak
+      function toggleGlobalArrayLeak() {
+        if (intervals.array) {
+          clearInterval(intervals.array);
+          intervals.array = null;
+          document.getElementById("arrayBtn").textContent = "Start Leak";
+          document.getElementById("arrayStatus").textContent = "Inactive";
+          document.getElementById("arrayStatus").className = "status inactive";
+        } else {
+          intervals.array = setInterval(() => {
+            globalArray.push({
+              id: Math.random(),
+              data: new Array(1000).fill("array data"),
+              timestamp: Date.now(),
+            });
+            document.getElementById(
+              "arrayCounter"
+            ).textContent = `Items: ${globalArray.length}`;
+          }, 50);
+          document.getElementById("arrayBtn").textContent = "Stop Leak";
+          document.getElementById("arrayStatus").textContent = "Active";
+          document.getElementById("arrayStatus").className = "status active";
+        }
+      }
+
+      // Cache Leak
+      function toggleCacheLeak() {
+        if (intervals.cache) {
+          clearInterval(intervals.cache);
+          intervals.cache = null;
+          document.getElementById("cacheBtn").textContent = "Start Leak";
+          document.getElementById("cacheStatus").textContent = "Inactive";
+          document.getElementById("cacheStatus").className = "status inactive";
+        } else {
+          intervals.cache = setInterval(() => {
+            const key = "item_" + Date.now() + "_" + Math.random();
+            const value = {
+              data: new Array(1000).fill("cached data"),
+              created: Date.now(),
+            };
+            cache.set(key, value);
+            document.getElementById(
+              "cacheCounter"
+            ).textContent = `Cache size: ${cache.size}`;
+          }, 50);
+          document.getElementById("cacheBtn").textContent = "Stop Leak";
+          document.getElementById("cacheStatus").textContent = "Active";
+          document.getElementById("cacheStatus").className = "status active";
+        }
+      }
+
+      // Stop all leaks and clear references
+      function stopAllLeaks() {
+        // Stop all intervals
+        Object.keys(intervals).forEach((key) => {
+          if (intervals[key]) {
+            clearInterval(intervals[key]);
+            intervals[key] = null;
+          }
+        });
+
+        // Clear all timers
+        timers.forEach((id) => clearInterval(id));
+
+        // Reset all leak containers
+        eventListeners = [];
+        closures = [];
+        detachedNodes = [];
+        timers = [];
+        globalArray = [];
+        cache.clear();
+
+        // Update UI
+        document.querySelectorAll(".scenario-card button").forEach((btn) => {
+          if (btn.textContent.includes("Stop")) {
+            btn.textContent = "Start Leak";
+          }
+        });
+
+        document.querySelectorAll(".status").forEach((status) => {
+          status.textContent = "Inactive";
+          status.className = "status inactive";
+        });
+
+        document.querySelectorAll(".counter").forEach((counter) => {
+          const text = counter.textContent.split(":")[0];
+          counter.textContent = text + ": 0";
+        });
+
+        updateMemoryStats();
+      }
+    </script>
+  </body>
+</html>
